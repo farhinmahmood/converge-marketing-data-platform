@@ -1,0 +1,58 @@
+# Data contract: content workflow events (intake -> draft -> review -> approved -> published).
+contract: content_workflow_events
+version: 1
+description: At-least-once event feed from the creative workflow tool. Nested metadata object.
+owner: data-platform
+source_system: workflow_api
+format: jsonl
+s3_prefix: raw/workflow_events/
+partition_key: ingest_date
+grain: tenant_id + event_id
+primary_key: [tenant_id, event_id]
+watermark_column: event_ts
+event_date_column: event_ts
+
+columns:
+  - {name: event_id,    type: string,    required: true, nullable: false, pattern: '^evt_[0-9a-f]{12}$'}
+  - {name: tenant_id,   type: string,    required: true, nullable: false, enum: [client_alpha, client_beta, client_gamma]}
+  - {name: asset_id,    type: string,    required: true, nullable: false}
+  - {name: campaign_id, type: string,    required: true, nullable: false, pattern: '^cmp_[0-9]{3}$'}
+  - {name: stage,       type: string,    required: true, nullable: false, enum: [intake, draft, review, approved, published]}
+  - {name: actor_email, type: string,    required: true, nullable: false, pii: true}
+  - name: event_ts
+    type: timestamp
+    required: true
+    nullable: false
+    # Both forms are valid ISO 8601 but sort wrongly as strings; parse and convert to UTC.
+    accepted_formats: ['%Y-%m-%dT%H:%M:%SZ', '%Y-%m-%dT%H:%M:%S%z']
+    normalize: to_utc
+  - {name: metadata,                type: object,        required: true,  nullable: false}
+  - {name: metadata.reviewer_role,  type: string,        required: false, nullable: true, enum: [account_director, brand_lead, legal, creative_director]}
+  - {name: metadata.revision_count, type: integer,       required: true,  nullable: false, min: 0}
+  - {name: metadata.tags,           type: array<string>, required: false, nullable: true}
+  - {name: metadata.qa_status,      type: string,        required: true,  nullable: false, enum: [pass, fail, pending, not_applicable]}
+
+row_rules:
+  - code: MALFORMED_JSON
+    description: line does not parse as a JSON object
+    check: {type: parseable}
+  - code: MISSING_CAMPAIGN_ID
+    description: events must link to a campaign
+    check: {type: not_null, column: campaign_id}
+  - code: FUTURE_EVENT_TS
+    description: event_ts may not be later than ingestion time plus clock-skew tolerance
+    check: {type: not_after_ingest, column: event_ts, tolerance_minutes: 5}
+
+batch_rules:
+  duplicate_key: {action: drop_exact_duplicates, error_code: DUPLICATE_EVENT_ID}
+  # Arrival order is not event order; downstream ordering must use parsed event_ts.
+  ordering: by_event_ts
+  max_quarantine_fraction: 0.05
+
+schema_evolution:
+  additive_optional_column: allow_and_log
+  missing_required_column: fail_batch
+  type_change: fail_batch
+
+privacy:
+  hash_columns: [actor_email]

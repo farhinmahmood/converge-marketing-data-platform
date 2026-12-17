@@ -1,0 +1,43 @@
+# Data contract: campaign master records from the agency CRM.
+contract: campaigns
+version: 1
+description: One row per campaign per change; latest updated_at wins.
+owner: data-platform
+source_system: synthetic_crm
+format: csv
+s3_prefix: raw/campaigns/
+partition_key: ingest_date
+grain: tenant_id + campaign_id
+primary_key: [tenant_id, campaign_id]
+watermark_column: updated_at
+
+columns:
+  - {name: campaign_id, type: string,    required: true, nullable: false, pattern: '^cmp_[0-9]{3}$'}
+  - {name: tenant_id,   type: string,    required: true, nullable: false, enum: [client_alpha, client_beta, client_gamma]}
+  - {name: channel,     type: string,    required: true, nullable: false, enum: [paid_social, paid_search, email, display, video, influencer]}
+  - {name: owner_email, type: string,    required: true, nullable: false, pii: true}
+  - {name: budget_usd,  type: float,     required: true, nullable: false, min: 0}
+  - {name: status,      type: string,    required: true, nullable: false, enum: [active, paused, completed, draft], normalize: lowercase}
+  - {name: start_date,  type: date,      required: true, nullable: false}
+  - {name: end_date,    type: date,      required: true, nullable: false}
+  - {name: updated_at,  type: timestamp, required: true, nullable: false}
+
+row_rules:
+  - code: END_BEFORE_START
+    description: end_date must be on or after start_date
+    check: {type: lte, left: start_date, right: end_date}
+
+# Values that differ only by case are fixed, not quarantined, and counted under this code.
+normalization_log_code: STATUS_CASING_DRIFT
+
+batch_rules:
+  duplicate_key: {action: keep_latest, order_by: updated_at, error_code: DUPLICATE_CAMPAIGN_ID}
+  max_quarantine_fraction: 0.05   # fail the batch if more than 5% of rows are quarantined
+
+schema_evolution:
+  additive_optional_column: allow_and_log
+  missing_required_column: fail_batch
+  type_change: fail_batch
+
+privacy:
+  hash_columns: [owner_email]     # salted SHA-256 before anything leaves the raw zone

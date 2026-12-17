@@ -1,0 +1,49 @@
+# Data contract: daily ad-platform performance export.
+contract: campaign_performance
+version: 1
+description: Daily delivery metrics per campaign. Restatements reuse record_id with a newer updated_at.
+owner: data-platform
+source_system: ads_export
+format: csv
+s3_prefix: raw/performance/
+partition_key: ingest_date
+grain: tenant_id + record_id  (one campaign x metric_date)
+primary_key: [tenant_id, record_id]
+watermark_column: updated_at
+event_date_column: metric_date
+
+columns:
+  - {name: record_id,   type: string,    required: true, nullable: false, pattern: '^prf_cmp_[0-9]{3}_[0-9]{8}$'}
+  - {name: tenant_id,   type: string,    required: true, nullable: false, enum: [client_alpha, client_beta, client_gamma]}
+  - {name: campaign_id, type: string,    required: true, nullable: false, pattern: '^cmp_[0-9]{3}$'}
+  - {name: metric_date, type: date,      required: true, nullable: false}
+  - {name: impressions, type: integer,   required: true, nullable: false, min: 0}
+  - {name: clicks,      type: integer,   required: true, nullable: false, min: 0}
+  - {name: conversions, type: integer,   required: true, nullable: false, min: 0}
+  - {name: spend_usd,   type: float,     required: true, nullable: false}
+  - {name: currency,    type: string,    required: true, nullable: false, enum: [USD]}
+  - {name: updated_at,  type: timestamp, required: true, nullable: false}
+
+row_rules:
+  - code: NEGATIVE_SPEND
+    description: spend_usd must be >= 0
+    check: {type: min, column: spend_usd, value: 0}
+  - code: CLICKS_GT_IMPRESSIONS
+    description: a click requires an impression
+    check: {type: lte, left: clicks, right: impressions}
+  - code: CONVERSIONS_GT_CLICKS
+    description: conversions are attributed to clicks
+    check: {type: lte, left: conversions, right: clicks}
+
+batch_rules:
+  duplicate_key: {action: keep_latest, order_by: updated_at, error_code: DUPLICATE_RECORD_ID}
+  max_quarantine_fraction: 0.05
+
+schema_evolution:
+  # utm_partner first appears in batch_003_late_and_drift; it must be absorbed and logged, not fail the run.
+  additive_optional_column: allow_and_log
+  missing_required_column: fail_batch
+  type_change: fail_batch
+
+privacy:
+  hash_columns: []

@@ -1,0 +1,27 @@
+# Freshness SLAs per source. dbt_marketing/models/staging/_sources.yml mirrors these thresholds.
+# loaded_at_field is the lineage column stamped at ingestion, so the check measures the pipeline, not the source clock.
+version: 1
+timezone: UTC
+sources:
+  campaigns:
+    expected_cadence: daily
+    loaded_at_field: ingested_at
+    warn_after_hours: 26
+    error_after_hours: 50
+  campaign_performance:
+    expected_cadence: daily
+    loaded_at_field: ingested_at
+    warn_after_hours: 26
+    error_after_hours: 50
+    # Ad platforms restate up to this many days back; older restatements are logged as late.
+    restatement_window_days: 7
+  content_workflow_events:
+    expected_cadence: daily
+    loaded_at_field: ingested_at
+    warn_after_hours: 26
+    error_after_hours: 50
+  campaign_briefs:
+    expected_cadence: weekly
+    loaded_at_field: ingested_at
+    warn_after_hours: 192
+    error_after_hours: 360

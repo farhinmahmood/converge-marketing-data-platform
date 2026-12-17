@@ -1,0 +1,47 @@
+# Data contract: campaign brief documents (markdown) plus manifest.jsonl metadata.
+contract: campaign_briefs
+version: 1
+description: Unstructured briefs feeding the retrieval-chunk job. A new version reuses doc_id with a newer updated_at.
+owner: data-platform
+source_system: brief_repository
+format: markdown + manifest.jsonl
+s3_prefix: raw/campaign_briefs/
+partition_key: ingest_date
+grain: tenant_id + doc_id
+primary_key: [tenant_id, doc_id]
+watermark_column: updated_at
+
+manifest_columns:
+  - {name: doc_id,            type: string,    required: true, nullable: false, pattern: '^brief_[0-9]{4}$'}
+  - {name: tenant_id,         type: string,    required: true, nullable: false, enum: [client_alpha, client_beta, client_gamma]}
+  - {name: campaign_id,       type: string,    required: true, nullable: false, pattern: '^cmp_[0-9]{3}$'}
+  - {name: doc_type,          type: string,    required: true, nullable: false, enum: [creative_brief, media_plan, brand_guidelines]}
+  - {name: region,            type: string,    required: true, nullable: false, enum: [NA, EMEA, APAC, LATAM]}
+  - {name: sensitivity_level, type: string,    required: true, nullable: false, enum: [public, internal, confidential]}
+  - {name: status,            type: string,    required: true, nullable: false, enum: [active, archived]}
+  - {name: updated_at,        type: timestamp, required: true, nullable: false}
+  - {name: file_name,         type: string,    required: true, nullable: false}
+  - {name: sha256,            type: string,    required: true, nullable: false, pattern: '^[0-9a-f]{64}$'}
+
+row_rules:
+  - code: MISSING_DOCUMENT_FILE
+    description: every manifest row must point at a file in the same partition
+    check: {type: file_exists, column: file_name}
+  - code: CHECKSUM_MISMATCH
+    description: file bytes must match the manifest sha256
+    check: {type: sha256_matches, column: sha256, file_column: file_name}
+  - code: DOCUMENT_TOO_SHORT
+    check: {type: min_words, value: 50}
+
+text_privacy:
+  # Emails pasted into brief text are redacted before chunking; counted, not quarantined.
+  redact_patterns:
+    - {code: EMBEDDED_EMAIL, regex: '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', replacement: '[REDACTED_EMAIL]'}
+
+retrieval:
+  chunk_words_target: 300
+  chunk_words_min: 250
+  chunk_words_max: 350
+  chunk_overlap_words: 50
+  is_active_when: "status == 'active'"           # archived docs ship with is_active=false so retrieval filters them out
+  acl_tag_template: "{tenant_id}:{sensitivity_level}"

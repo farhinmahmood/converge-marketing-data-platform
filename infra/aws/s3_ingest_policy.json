@@ -1,0 +1,23 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListOnlyProjectPrefixes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::REPLACE_WITH_BUCKET",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["raw/*", "curated/*"] }
+      }
+    },
+    {
+      "Sid": "ReadWriteProjectObjects",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": [
+        "arn:aws:s3:::REPLACE_WITH_BUCKET/raw/*",
+        "arn:aws:s3:::REPLACE_WITH_BUCKET/curated/*"
+      ]
+    }
+  ]
+}

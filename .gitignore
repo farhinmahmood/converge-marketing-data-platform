@@ -1,0 +1,35 @@
+# --- Secrets: never commit ---
+.env
+.env.*
+!.env.example
+*.pem
+*service-account*.json
+*-key.json
+gcp-credentials*.json
+credentials*
+dbt_marketing/profiles.yml
+
+# --- Generated data (regenerate with src/generate_data.py) ---
+data/
+state/*
+!state/.gitkeep
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+*.egg-info/
+
+# --- dbt ---
+dbt_marketing/target/
+dbt_marketing/dbt_packages/
+dbt_marketing/logs/
+logs/
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/
