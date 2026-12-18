@@ -25,7 +25,21 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m src.generate_data                     # deterministic: seed 42 -> data/batches
 python -m src.upload_to_s3 --all --dry-run      # shows the S3 keys it would write
+python -m src.contracts_validator --all         # accepted / quarantined / drift per feed and batch
+pytest                                          # validator, PII hashing, idempotent MERGE rule
 ```
+
+## Validation, PII and lineage (Week 2, local part)
+
+- [`src/contracts_validator.py`](src/contracts_validator.py) applies the contracts: drops byte-identical
+  re-deliveries, type-checks and normalizes rows (status casing, timestamp offsets → UTC), quarantines
+  failures with an error code and the raw payload, keeps the newest version per primary key, logs additive
+  columns as drift, and rejects a file on a missing required column or more than 5% quarantined.
+- [`src/privacy.py`](src/privacy.py) replaces emails with keyed SHA-256 (HMAC) hashes and redacts emails in brief text.
+  It refuses to run without `PII_HASH_SALT`.
+- [`src/lineage.py`](src/lineage.py) stamps the six lineage columns and holds the MERGE rule: update only when
+  `incoming.updated_at >= existing.updated_at` and the `record_hash` changed. Tests replay all four batches
+  twice and check that the second pass inserts and updates nothing.
 
 ## Source batches
 
